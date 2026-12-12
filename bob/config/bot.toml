@@ -1,0 +1,17 @@
+#:schema https://rlbot.org/schemas/agent.json
+[settings]
+agent_id = "Animentors/Goofball GCO 1v1/28.4B"
+name = "Goofball GCO 1v1"
+loadout_file = "loadout.toml"
+logo_file = "logo.png"
+# Bob rewrites these to the built launcher.
+run_command = "x86_64-pc-windows-msvc\\GoofballGCO.exe"
+run_command_linux = ""
+
+[details]
+description = "Goofball GCO 1v1: a machine learning bot trained only on scoring and conceding goals (GCO = Goal Concede Only), with a short rollout search on top of its policy."
+fun_fact = "Nobody told it to touch the ball, take boost or recover: it learned all of that from goals alone."
+developer = "Animentors"
+language = "C++"
+source_link = "https://github.com/Animentors/Goofball-GCO-1v1"
+tags = ["1v1"]

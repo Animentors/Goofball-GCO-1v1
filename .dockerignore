@@ -1,0 +1,7 @@
+build/
+**/build/
+bob_build/
+rlbot/
+assets/
+*.md
+.git

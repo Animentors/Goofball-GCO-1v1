@@ -1,0 +1,7 @@
+[[config]]
+project_name = "Goofball GCO 1v1"
+bot_configs = ["bob/config/bot.toml"]
+
+[config.builder_config]
+builder_type = "custom"
+dockerfile = "goofball.Dockerfile"

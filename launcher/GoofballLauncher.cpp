@@ -1,0 +1,119 @@
+// Goofball's botpack launcher (Windows). The botpack ships one shared LibTorch in RLBot5\bots\torch-archive instead of
+// every bot carrying its own, so this finds that folder, puts its lib\ first on PATH and starts the bot itself,
+// 000-runtime\GoofballBot.exe next to this exe, with the same arguments and environment. The bot is tied to this
+// process (a job object), so closing one closes the other, and its exit code is passed on.
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+bool IsTorchLib(const fs::path& lib) {
+	std::error_code ec;
+	return fs::exists(lib / L"torch_cpu.dll", ec);
+}
+
+// torch-archive\torch\lib in this folder or up to 5 above it, then %LOCALAPPDATA%\RLBot5\bots\torch-archive.
+fs::path FindTorchLib(const fs::path& start) {
+	fs::path dir = start;
+	for (int level = 0; level <= 5 && !dir.empty(); level++) {
+		const fs::path lib = dir / L"torch-archive" / L"torch" / L"lib";
+		if (IsTorchLib(lib)) return lib;
+		const fs::path parent = dir.parent_path();
+		if (parent == dir) break;
+		dir = parent;
+	}
+	wchar_t local[MAX_PATH];
+	const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+	if (n > 0 && n < MAX_PATH) {
+		const fs::path lib = fs::path(local) / L"RLBot5" / L"bots" / L"torch-archive" / L"torch" / L"lib";
+		if (IsTorchLib(lib)) return lib;
+	}
+	return {};
+}
+
+fs::path ExeDir() {
+	std::wstring buffer(MAX_PATH, L'\0');
+	for (;;) {
+		const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+		if (n == 0) return fs::current_path();
+		if (n < buffer.size()) {
+			buffer.resize(n);
+			return fs::path(buffer).parent_path();
+		}
+		buffer.resize(buffer.size() * 2);
+	}
+}
+
+} // namespace
+
+int wmain() {
+	const fs::path dir = ExeDir();
+	const fs::path core = dir / L"000-runtime" / L"GoofballBot.exe";
+	if (!fs::exists(core)) {
+		std::fwprintf(stderr, L"Goofball: the bot isn't at %ls.\n", core.c_str());
+		return 1;
+	}
+	const fs::path torch = FindTorchLib(dir);
+	if (torch.empty()) {
+		std::fwprintf(stderr, L"Goofball: couldn't find RLBot's torch-archive (LibTorch). Install the botpack from RLBot.\n");
+		return 1;
+	}
+
+	// LibTorch first on PATH, for the bot's DLL search.
+	std::wstring path = torch.wstring();
+	const DWORD length = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+	if (length > 0) {
+		std::wstring old(length, L'\0');
+		const DWORD got = GetEnvironmentVariableW(L"PATH", old.data(), length);
+		old.resize(got);
+		path += L";" + old;
+	}
+	SetEnvironmentVariableW(L"PATH", path.c_str());
+
+	// The bot's command line: its own path, then whatever this one was given.
+	std::wstring command = L"\"" + core.wstring() + L"\"";
+	const wchar_t* line = GetCommandLineW();
+	// Skip this exe's own path (quoted or not) in the command line.
+	if (*line == L'"') {
+		line++;
+		while (*line && *line != L'"') line++;
+		if (*line) line++;
+	} else {
+		while (*line && *line != L' ' && *line != L'\t') line++;
+	}
+	command += line;
+
+	HANDLE job = CreateJobObjectW(nullptr, nullptr);
+	if (job) {
+		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+		limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+		SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+	}
+
+	STARTUPINFOW startup{};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process{};
+	const std::wstring workDir = core.parent_path().wstring();
+	if (!CreateProcessW(core.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, workDir.c_str(),
+	                    &startup, &process)) {
+		std::fwprintf(stderr, L"Goofball: couldn't start the bot (error %lu).\n", GetLastError());
+		return 1;
+	}
+	if (job) AssignProcessToJobObject(job, process.hProcess);
+	ResumeThread(process.hThread);
+	CloseHandle(process.hThread);
+	WaitForSingleObject(process.hProcess, INFINITE);
+	DWORD code = 1;
+	GetExitCodeProcess(process.hProcess, &code);
+	CloseHandle(process.hProcess);
+	if (job) CloseHandle(job);
+	return static_cast<int>(code);
+}
