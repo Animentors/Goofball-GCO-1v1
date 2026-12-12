@@ -40,7 +40,7 @@ Goofball makes 15 decisions every second of game time. It was trained for **28.4
 
 > 28,400,000,000 decisions ÷ 15 per second ≈ 1.9 billion seconds ≈ **60 years** of nonstop Rocket League
 
-That's 60 years of 1v1s against itself, its past selves and other bots, run thousands of games at a time in RocketSim.
+That's 60 years of 1v1s against itself and its past selves, run thousands of games at a time in RocketSim.
 
 ## 🧠 It adapts to you
 
