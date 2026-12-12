@@ -10,7 +10,7 @@ run_command_linux = ""
 
 [details]
 description = "Goofball GCO 1v1: a machine learning bot trained only on scoring and conceding goals (GCO = Goal Concede Only), with a short rollout search on top of its policy."
-fun_fact = "Nobody told it to touch the ball, take boost or recover: it learned all of that from goals alone."
+fun_fact = "It adapts to you: all match long it keeps a scouting report on how you play (aerials, bumps, demos, sitting in net, dribbling) and adjusts to beat that. And nobody taught it any of the game: it learned everything from goals alone."
 developer = "Animentors"
 language = "C++"
 source_link = "https://github.com/Animentors/Goofball-GCO-1v1"
