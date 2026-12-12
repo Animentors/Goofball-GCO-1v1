@@ -1,9 +1,15 @@
 cmake_minimum_required(VERSION 3.22)
 
-# goofball's RLBot v5 bot for Windows: GGLBot (the GigaLearn RLBot template) set up for goofball as buta trains it.
+# goofball's RLBot v5 bot for Windows and Linux: GGLBot (the GigaLearn RLBot template) set up for goofball as buta trains it.
 # It runs a model per mode, SHARED_HEAD.lt and POLICY.lt in models\1v1, models\2v2 and models\3v3 next to the exe (or
 # one pair next to the exe for every mode), which `buta_ppo.exe --export-rlbot` writes.
 project(GoofballBot)
+
+# RLBot's shared LibTorch for Linux (the botpack's torch-archive) uses the pre-C++11 libstdc++ string ABI, so everything
+# linked with it does too.
+if(NOT WIN32)
+  add_compile_definitions(_GLIBCXX_USE_CXX11_ABI=0)
+endif()
 
 # cpp-interface downloads FlatBuffers and RLBot's schema. Local copies (e.g. from a GGLBot build's _deps) skip that:
 # -DFETCHCONTENT_SOURCE_DIR_FLATBUFFERS=... -DFETCHCONTENT_SOURCE_DIR_FLATBUFFERS_SCHEMA=...
@@ -54,18 +60,32 @@ find_package(Torch REQUIRED CONFIG)
 # Inference runs on the CPU, so only LibTorch's CPU libraries are linked. That keeps torch_cuda.dll (over 1 GB) out of
 # the package and lets the bot run on machines without an NVIDIA GPU.
 target_include_directories(GoofballBot SYSTEM PRIVATE ${TORCH_INCLUDE_DIRS})
-target_link_libraries(GoofballBot PRIVATE
-  "${LIBTORCH_ROOT}/lib/torch_cpu.lib"
-  "${LIBTORCH_ROOT}/lib/c10.lib"
-)
-target_compile_options(GoofballBot PRIVATE /utf-8 /bigobj)
-
-# The botpack launcher (launcher/GoofballLauncher.cpp): finds RLBot's shared LibTorch (torch-archive), puts it on PATH and
-# starts 000-runtime\GoofballBot.exe. Static runtime, so it needs nothing installed to start.
 if(WIN32)
-  add_executable(GoofballLauncher launcher/GoofballLauncher.cpp)
-  target_compile_features(GoofballLauncher PRIVATE cxx_std_20)
-  set_target_properties(GoofballLauncher PROPERTIES OUTPUT_NAME "GoofballGCO" MSVC_RUNTIME_LIBRARY "MultiThreaded")
+  target_link_libraries(GoofballBot PRIVATE
+    "${LIBTORCH_ROOT}/lib/torch_cpu.lib"
+    "${LIBTORCH_ROOT}/lib/c10.lib"
+  )
+else()
+  # The launcher puts torch-archive/torch/lib on LD_LIBRARY_PATH, so no rpath into the build machine.
+  target_link_libraries(GoofballBot PRIVATE
+    "${LIBTORCH_ROOT}/lib/libtorch_cpu.so"
+    "${LIBTORCH_ROOT}/lib/libc10.so"
+    pthread dl
+  )
+  set_target_properties(GoofballBot PROPERTIES SKIP_BUILD_RPATH ON INSTALL_RPATH "")
+endif()
+if(MSVC)
+  target_compile_options(GoofballBot PRIVATE /utf-8 /bigobj)
+endif()
+
+# The botpack launcher (launcher/GoofballLauncher.cpp): finds RLBot's shared LibTorch (torch-archive), puts it on PATH
+# (LD_LIBRARY_PATH on Linux) and starts 000-runtime/GoofballBot. It links nothing from LibTorch, and on Windows uses the
+# static runtime, so it needs nothing installed to start.
+add_executable(GoofballLauncher launcher/GoofballLauncher.cpp)
+target_compile_features(GoofballLauncher PRIVATE cxx_std_20)
+set_target_properties(GoofballLauncher PROPERTIES OUTPUT_NAME "GoofballGCO")
+if(WIN32)
+  set_target_properties(GoofballLauncher PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
   target_compile_definitions(GoofballLauncher PRIVATE UNICODE _UNICODE)
 endif()
 

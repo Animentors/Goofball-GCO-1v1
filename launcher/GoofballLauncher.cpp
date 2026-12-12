@@ -1,17 +1,29 @@
-// Goofball's botpack launcher (Windows). The botpack ships one shared LibTorch in RLBot5\bots\torch-archive instead of
-// every bot carrying its own, so this finds that folder, puts its lib\ first on PATH and starts the bot itself,
-// 000-runtime\GoofballBot.exe next to this exe, with the same arguments and environment. The bot is tied to this
-// process (a job object), so closing one closes the other, and its exit code is passed on.
+// Goofball's botpack launcher (Windows and Linux). The botpack ships one shared LibTorch in RLBot5/bots/torch-archive
+// instead of every bot carrying its own, so this finds that folder, puts its lib/ first on the library search path (PATH
+// on Windows, LD_LIBRARY_PATH on Linux) and starts the bot itself, 000-runtime/GoofballBot(.exe) next to this exe, with
+// the same arguments and environment.
+// - Windows: the bot is tied to this process (a job object), so closing one closes the other, and its exit code is
+//   passed on.
+// - Linux: this process becomes the bot (execv), so RLBot stops the bot when it stops this.
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <cerrno>
+#include <cstring>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
+
+#ifdef _WIN32
 
 namespace {
 
@@ -117,3 +129,78 @@ int wmain() {
 	if (job) CloseHandle(job);
 	return static_cast<int>(code);
 }
+
+#else
+
+namespace {
+
+bool IsTorchLib(const fs::path& lib) {
+	std::error_code ec;
+	return fs::exists(lib / "libtorch_cpu.so", ec);
+}
+
+// torch-archive/torch/lib in this folder or up to 5 above it, then $XDG_DATA_HOME (or ~/.local/share)/RLBot5/bots.
+fs::path FindTorchLib(const fs::path& start) {
+	fs::path dir = start;
+	for (int level = 0; level <= 5 && !dir.empty(); level++) {
+		const fs::path lib = dir / "torch-archive" / "torch" / "lib";
+		if (IsTorchLib(lib)) return lib;
+		const fs::path parent = dir.parent_path();
+		if (parent == dir) break;
+		dir = parent;
+	}
+	fs::path data;
+	if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) data = xdg;
+	else if (const char* home = std::getenv("HOME"); home && *home) data = fs::path(home) / ".local" / "share";
+	if (!data.empty()) {
+		const fs::path lib = data / "RLBot5" / "bots" / "torch-archive" / "torch" / "lib";
+		if (IsTorchLib(lib)) return lib;
+	}
+	return {};
+}
+
+fs::path ExeDir(const char* argv0) {
+	std::error_code ec;
+	const fs::path self = fs::read_symlink("/proc/self/exe", ec);
+	if (!ec) return self.parent_path();
+	if (argv0) {
+		const fs::path abs = fs::absolute(argv0, ec);
+		if (!ec) return abs.parent_path();
+	}
+	return fs::current_path();
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	const fs::path dir = ExeDir(argc > 0 ? argv[0] : nullptr);
+	const fs::path core = dir / "000-runtime" / "GoofballBot";
+	if (!fs::exists(core)) {
+		std::fprintf(stderr, "Goofball: the bot isn't at %s.\n", core.c_str());
+		return 1;
+	}
+	const fs::path torch = FindTorchLib(dir);
+	if (torch.empty()) {
+		std::fprintf(stderr, "Goofball: couldn't find RLBot's torch-archive (LibTorch). Install the botpack from RLBot.\n");
+		return 1;
+	}
+
+	// LibTorch first on LD_LIBRARY_PATH, for the bot's library search.
+	std::string path = torch.string();
+	if (const char* old = std::getenv("LD_LIBRARY_PATH"); old && *old) path += std::string(":") + old;
+	setenv("LD_LIBRARY_PATH", path.c_str(), 1);
+
+	// Same working folder as on Windows (000-runtime), then become the bot with this one's arguments.
+	std::error_code ec;
+	fs::current_path(core.parent_path(), ec);
+	std::string coreArg = core.string();
+	std::vector<char*> args;
+	args.push_back(coreArg.data());
+	for (int i = 1; i < argc; i++) args.push_back(argv[i]);
+	args.push_back(nullptr);
+	execv(core.c_str(), args.data());
+	std::fprintf(stderr, "Goofball: couldn't start the bot (%s).\n", std::strerror(errno));
+	return 1;
+}
+
+#endif
